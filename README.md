@@ -185,3 +185,7 @@ uv sync && uv run pytest
 The tests need a Postgres at `$DATABASE_URL` (default
 `postgresql://postgres:postgres@localhost/pgrelay_test`). Each test installs into a
 throwaway schema.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
