@@ -33,7 +33,7 @@ jobs:
       DATABASE_URL: postgresql://pgrelay:pgrelay@localhost:5432/pgrelay
     steps:
       - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
