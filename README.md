@@ -52,11 +52,12 @@ is about 60 lines.
 
 ## Install
 
-pgbaton isn't on PyPI yet. Install it from GitHub:
-
 ```bash
-pip install "pgbaton[binary] @ git+https://github.com/affniz/pgbaton"
+pip install "pgbaton[binary]"
 ```
+
+The `binary` extra installs psycopg's prebuilt binaries. Leave it out if your project
+already installs psycopg its own way.
 
 ```bash
 pgbaton install postgresql://localhost/myapp
