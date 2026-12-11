@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.11", postgres: "13" }
+          - { python: "3.13", postgres: "16" }
+          - { python: "3.14", postgres: "18" }
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: pgrelay
+          POSTGRES_PASSWORD: pgrelay
+          POSTGRES_DB: pgrelay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pgrelay -d pgrelay"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://pgrelay:pgrelay@localhost:5432/pgrelay
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
