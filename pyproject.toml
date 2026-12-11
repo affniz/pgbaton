@@ -6,10 +6,32 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
+keywords = ["postgres", "postgresql", "psycopg", "outbox", "transactional-outbox", "idempotency", "jobs", "scheduler", "asyncio"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Database",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 dependencies = [
     "psycopg>=3.2",
     "psycopg-pool>=3.2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/affniz/pgbaton"
+Documentation = "https://github.com/affniz/pgbaton#readme"
+Changelog = "https://github.com/affniz/pgbaton/blob/main/CHANGELOG.md"
+Issues = "https://github.com/affniz/pgbaton/issues"
 
 [project.optional-dependencies]
 binary = ["psycopg[binary]>=3.2"]

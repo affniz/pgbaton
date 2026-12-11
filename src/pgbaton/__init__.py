@@ -8,6 +8,8 @@ your connection and run inside your transaction. The workers (outbox.Dispatcher 
 jobs.Scheduler) are asyncio and take an AsyncConnectionPool.
 """
 
+from importlib.metadata import version as _version
+
 from . import idempotency, jobs, outbox
 from .errors import (
     ClaimAlreadyCompleted,
@@ -22,7 +24,7 @@ from .jobs import Outcome, Scheduler, daily, every
 from .outbox import Dispatcher, Envelope, Message, RetryPolicy, aemit, aemit_many, emit, emit_many
 from .schema import acheck, ainstall, check, install, schema_sql
 
-__version__ = "0.1.0"
+__version__ = _version("pgbaton")  # from pyproject.toml, so there's one place to bump it
 
 __all__ = [
     "ClaimAlreadyCompleted",

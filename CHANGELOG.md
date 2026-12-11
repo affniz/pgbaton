@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First release.
+
+- Transactional outbox: `emit` / `aemit` inside your transaction, and a `Dispatcher` that
+  delivers messages through per-destination handlers, at least once, with retries.
+- Idempotency keys: `idempotent` / `aidempotent` and `claim` / `aclaim`. Concurrent
+  duplicates replay the first response byte for byte, and failures aren't cached.
+- Scheduled jobs: a `Scheduler` coordinated through Postgres, with `every()` and `daily()`
+  schedules, catch-up after downtime, no overlapping runs, run records, alerts and
+  `health()`.
+- `pgbaton install` and `pgbaton sql` commands.
