@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (2026-12-11)
+
+Documentation only. No code changes.
+
+- The README, which is also the PyPI project page, now installs from PyPI rather than
+  GitHub, and has CI, version, Python and license badges.
+
 ## 0.1.0 (2026-12-11)
 
 First release.
