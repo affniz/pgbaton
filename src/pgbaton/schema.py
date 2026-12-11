@@ -1,6 +1,6 @@
-"""pgrelay's tables, and installing or upgrading them.
+"""pgbaton's tables, and installing or upgrading them.
 
-Everything lives in one Postgres schema ("pgrelay" unless you choose another), so it never
+Everything lives in one Postgres schema ("pgbaton" unless you choose another), so it never
 collides with your own tables. install() applies whatever migrations are missing, under an
 advisory lock so two processes starting at once don't race. If you manage migrations with
 another tool (Alembic, Django, sqitch...), take the SQL from schema_sql() instead.
@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS {s}.schema_version (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 """
-_LOCK = "SELECT pg_advisory_xact_lock(hashtext('pgrelay:' || %s))"
+_LOCK = "SELECT pg_advisory_xact_lock(hashtext('pgbaton:' || %s))"
 _CURRENT = "SELECT version FROM {s}.schema_version"
 _SET_VERSION = """
 INSERT INTO {s}.schema_version (version) VALUES (%s)
@@ -103,7 +103,7 @@ ON CONFLICT (singleton) DO UPDATE SET version = EXCLUDED.version, updated_at = n
 _EXISTS = "SELECT to_regclass('{s}.schema_version') IS NOT NULL AS installed"
 
 
-def schema_sql(schema: str = "pgrelay", *, from_version: int = 0) -> str:
+def schema_sql(schema: str = "pgbaton", *, from_version: int = 0) -> str:
     """The DDL for migrations after `from_version`, for your own migration tool."""
     schema_name(schema)
     parts = [q(_PREAMBLE, schema)] if from_version == 0 else []
@@ -112,8 +112,8 @@ def schema_sql(schema: str = "pgrelay", *, from_version: int = 0) -> str:
     return "\n".join(parts)
 
 
-def install(conn: Connection, schema: str = "pgrelay") -> int:
-    """Create or upgrade pgrelay's tables. Idempotent. Returns the schema version."""
+def install(conn: Connection, schema: str = "pgbaton") -> int:
+    """Create or upgrade pgbaton's tables. Idempotent. Returns the schema version."""
     with conn.transaction():
         fetch(conn, _LOCK, (schema_name(schema),))
         conn.execute(q(_PREAMBLE, schema))
@@ -126,8 +126,8 @@ def install(conn: Connection, schema: str = "pgrelay") -> int:
     return VERSION
 
 
-async def ainstall(conn: AsyncConnection, schema: str = "pgrelay") -> int:
-    """Create or upgrade pgrelay's tables. Idempotent. Returns the schema version."""
+async def ainstall(conn: AsyncConnection, schema: str = "pgbaton") -> int:
+    """Create or upgrade pgbaton's tables. Idempotent. Returns the schema version."""
     async with conn.transaction():
         await afetch(conn, _LOCK, (schema_name(schema),))
         await conn.execute(q(_PREAMBLE, schema))
@@ -144,19 +144,19 @@ def _checked(rows: list[dict], schema: str) -> int:
     version = rows[0]["version"] if rows else None
     if version is None or version < VERSION:
         raise SchemaNotInstalled(
-            f"pgrelay schema {schema!r} is at version {version or 0}, this library needs "
-            f"{VERSION}: run pgrelay.install() (or `pgrelay install`)"
+            f"pgbaton schema {schema!r} is at version {version or 0}, this library needs "
+            f"{VERSION}: run pgbaton.install() (or `pgbaton install`)"
         )
     return version
 
 
-def check(conn: Connection, schema: str = "pgrelay") -> int:
+def check(conn: Connection, schema: str = "pgbaton") -> int:
     """Raise SchemaNotInstalled unless the tables are installed and current."""
     installed = fetch(conn, q(_EXISTS, schema))[0]["installed"]
     return _checked(fetch(conn, q(_CURRENT, schema)) if installed else [], schema)
 
 
-async def acheck(conn: AsyncConnection, schema: str = "pgrelay") -> int:
+async def acheck(conn: AsyncConnection, schema: str = "pgbaton") -> int:
     """Raise SchemaNotInstalled unless the tables are installed and current."""
     installed = (await afetch(conn, q(_EXISTS, schema)))[0]["installed"]
     return _checked(await afetch(conn, q(_CURRENT, schema)) if installed else [], schema)

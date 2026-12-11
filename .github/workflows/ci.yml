@@ -19,18 +19,18 @@ jobs:
       postgres:
         image: postgres:${{ matrix.postgres }}
         env:
-          POSTGRES_USER: pgrelay
-          POSTGRES_PASSWORD: pgrelay
-          POSTGRES_DB: pgrelay
+          POSTGRES_USER: pgbaton
+          POSTGRES_PASSWORD: pgbaton
+          POSTGRES_DB: pgbaton
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U pgrelay -d pgrelay"
+          --health-cmd "pg_isready -U pgbaton -d pgbaton"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 20
     env:
-      DATABASE_URL: postgresql://pgrelay:pgrelay@localhost:5432/pgrelay
+      DATABASE_URL: postgresql://pgbaton:pgbaton@localhost:5432/pgbaton
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7

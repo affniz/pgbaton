@@ -1,5 +1,5 @@
 [project]
-name = "pgrelay"
+name = "pgbaton"
 version = "0.1.0"
 description = "Transactional outbox, idempotency keys and scheduled jobs on Postgres, for psycopg 3."
 readme = "README.md"
@@ -15,10 +15,12 @@ dependencies = [
 binary = ["psycopg[binary]>=3.2"]
 
 [project.scripts]
-pgrelay = "pgrelay.__main__:main"
+pgbaton = "pgbaton.__main__:main"
 
 [dependency-groups]
 dev = [
+    "fastapi>=0.167.0",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.2",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -30,7 +32,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pgrelay"]
+packages = ["src/pgbaton"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

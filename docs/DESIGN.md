@@ -1,16 +1,16 @@
 # Design
 
-How each of pgrelay's three parts works, and why it's built that way.
+How each of pgbaton's three parts works, and why it's built that way.
 
 ## Shared choices
 
-- **Its own schema.** Everything lives in one Postgres schema (`pgrelay` by default), so
+- **Its own schema.** Everything lives in one Postgres schema (`pgbaton` by default), so
   it can't collide with your tables. The schema name is validated as a plain lowercase
   identifier, because it's interpolated into SQL.
-- **bigint identity keys.** pgrelay doesn't use `uuidv7()`, which needs Postgres 18. It
+- **bigint identity keys.** pgbaton doesn't use `uuidv7()`, which needs Postgres 18. It
   supports Postgres 13 and up. Ids follow insert order, not commit order: a transaction
   that commits late can have a lower id than one already seen.
-- **The caller's row factory is never relied on.** pgrelay opens its own cursors with
+- **The caller's row factory is never relied on.** pgbaton opens its own cursors with
   `dict_row`, so it works with connections configured however your application likes.
 - **Write-side calls refuse autocommit.** `emit()` and `claim()` are only correct if
   they commit with your change. On an autocommit connection outside a transaction block
@@ -51,7 +51,7 @@ consumer that comes back up isn't hit by every retry at once. That's 8 attempts 
 raising `PermanentFailure`.
 
 **Destinations.** Each message names a destination, and each destination has a handler in
-code. A fan-out is one row per destination. pgrelay doesn't model subscriptions, because
+code. A fan-out is one row per destination. pgbaton doesn't model subscriptions, because
 those differ in every application. For the same reason, HTTP, request signing and SSRF
 protection belong in the handler.
 
@@ -94,8 +94,10 @@ everything else, so a retry with the same key runs again. Stripe caches errors i
 Not caching them means a request rejected for, say, insufficient funds succeeds when
 retried after a top-up.
 
-**Replays are identical.** `complete()` stores the response after a JSON round trip and
-returns that version, so the first caller sees exactly what duplicates will see.
+**Replays are identical.** `complete()` stores the response and returns it as the
+database stored it, not the caller's copy. jsonb reorders object keys, so returning the
+caller's copy would give the first caller a differently ordered body from every
+duplicate. The test compares the serialized JSON.
 
 **The fingerprint** is a SHA-256 of the request's canonical JSON, so key order doesn't
 matter. To catch a key reused across operations, put the operation in the request, as in
@@ -105,7 +107,7 @@ matter. To catch a key reused across operations, put the operation in the reques
 send `order-1001`.
 
 **Retention.** Keys have their own table with an index on `created_at`, so `prune()` can
-expire them. How long to keep them is a promise to your clients, so pgrelay doesn't pick a
+expire them. How long to keep them is a promise to your clients, so pgbaton doesn't pick a
 default.
 
 **Isolation.** Use READ COMMITTED. Under REPEATABLE READ, a duplicate whose original

@@ -5,9 +5,9 @@ import psycopg
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
-import pgrelay
+import pgbaton
 
-DSN = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost/pgrelay_test")
+DSN = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost/pgbaton_test")
 
 
 @pytest.fixture
@@ -17,10 +17,10 @@ def dsn() -> str:
 
 @pytest.fixture
 def schema():
-    """A fresh pgrelay schema per test, dropped afterwards."""
+    """A fresh pgbaton schema per test, dropped afterwards."""
     name = f"t_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(DSN, autocommit=True) as conn:
-        pgrelay.install(conn, name)
+        pgbaton.install(conn, name)
         # A table for tests' own "business" writes.
         conn.execute(f"CREATE TABLE {name}.work (id serial PRIMARY KEY, note text)")
     yield name

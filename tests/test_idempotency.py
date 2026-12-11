@@ -1,4 +1,5 @@
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -6,8 +7,8 @@ from decimal import Decimal
 import psycopg
 import pytest
 
-import pgrelay
-from pgrelay import idempotency
+import pgbaton
+from pgbaton import idempotency
 
 from .conftest import DSN, scalar
 
@@ -19,11 +20,11 @@ def _record(conn, schema, note):
 
 def test_first_request_does_the_work_and_duplicates_replay_it(conn, schema):
     request = {"op": "transfer", "amount": 100}
-    first, replayed = pgrelay.idempotent(
+    first, replayed = pgbaton.idempotent(
         conn, "k1", request, lambda c: _record(c, schema, "a"), schema=schema
     )
     assert not replayed
-    second, replayed = pgrelay.idempotent(
+    second, replayed = pgbaton.idempotent(
         conn, "k1", request, lambda c: _record(c, schema, "b"), schema=schema
     )
     assert replayed
@@ -39,14 +40,14 @@ def test_key_order_does_not_change_the_fingerprint():
 
 
 def test_reusing_a_key_for_a_different_request_is_an_error(conn, schema):
-    pgrelay.idempotent(conn, "k1", {"amount": 100}, lambda c: {"ok": 1}, schema=schema)
-    with pytest.raises(pgrelay.IdempotencyKeyReused):
-        pgrelay.idempotent(conn, "k1", {"amount": 200}, lambda c: {"ok": 2}, schema=schema)
+    pgbaton.idempotent(conn, "k1", {"amount": 100}, lambda c: {"ok": 1}, schema=schema)
+    with pytest.raises(pgbaton.IdempotencyKeyReused):
+        pgbaton.idempotent(conn, "k1", {"amount": 200}, lambda c: {"ok": 2}, schema=schema)
 
 
 def test_scopes_keep_keys_apart(conn, schema):
-    a, _ = pgrelay.idempotent(conn, "k1", {}, lambda c: "a", scope="tenant-a", schema=schema)
-    b, replayed = pgrelay.idempotent(conn, "k1", {}, lambda c: "b", scope="tenant-b", schema=schema)
+    a, _ = pgbaton.idempotent(conn, "k1", {}, lambda c: "a", scope="tenant-a", schema=schema)
+    b, replayed = pgbaton.idempotent(conn, "k1", {}, lambda c: "b", scope="tenant-b", schema=schema)
     assert (a, b, replayed) == ("a", "b", False)
 
 
@@ -56,11 +57,11 @@ def test_failures_are_not_cached(conn, schema):
         raise RuntimeError("insufficient funds")
 
     with pytest.raises(RuntimeError):
-        pgrelay.idempotent(conn, "k1", {}, fail, schema=schema)
+        pgbaton.idempotent(conn, "k1", {}, fail, schema=schema)
     # the claim and the partial work rolled back together
     assert scalar(conn, f"SELECT count(*) FROM {schema}.work") == 0
     assert scalar(conn, f"SELECT count(*) FROM {schema}.idempotency_keys") == 0
-    result, replayed = pgrelay.idempotent(
+    result, replayed = pgbaton.idempotent(
         conn, "k1", {}, lambda c: _record(c, schema, "retry"), schema=schema
     )
     assert not replayed and result["note"] == "retry"
@@ -72,8 +73,8 @@ def test_the_first_response_and_its_replays_are_identical(conn, schema):
         "at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
         "amount": Decimal("10.50"),
     }
-    first, _ = pgrelay.idempotent(conn, "k1", {}, lambda c: value, schema=schema)
-    again, replayed = pgrelay.idempotent(conn, "k1", {}, lambda c: value, schema=schema)
+    first, _ = pgbaton.idempotent(conn, "k1", {}, lambda c: value, schema=schema)
+    again, replayed = pgbaton.idempotent(conn, "k1", {}, lambda c: value, schema=schema)
     assert replayed
     assert (
         first
@@ -86,28 +87,38 @@ def test_the_first_response_and_its_replays_are_identical(conn, schema):
     )
 
 
+def test_replays_serialize_byte_for_byte_like_the_first_response(conn, schema):
+    """jsonb reorders object keys, so the first response must come back from the database
+    too, or the two HTTP bodies would differ."""
+    value = {"order_id": 1, "item": "coffee", "a": {"zz": 1, "b": 2}}
+    first, _ = pgbaton.idempotent(conn, "k1", {}, lambda c: value, schema=schema)
+    again, replayed = pgbaton.idempotent(conn, "k1", {}, lambda c: value, schema=schema)
+    assert replayed
+    assert json.dumps(first) == json.dumps(again)
+
+
 def test_claim_and_complete_by_hand(conn, schema):
     with conn.transaction():
-        c = pgrelay.claim(conn, "k1", {"x": 1}, schema=schema)
+        c = pgbaton.claim(conn, "k1", {"x": 1}, schema=schema)
         assert not c.replayed
         assert c.complete({"done": True}) == {"done": True}
-        with pytest.raises(pgrelay.ClaimAlreadyCompleted):
+        with pytest.raises(pgbaton.ClaimAlreadyCompleted):
             c.complete({"again": True})
     with conn.transaction():
-        c = pgrelay.claim(conn, "k1", {"x": 1}, schema=schema)
+        c = pgbaton.claim(conn, "k1", {"x": 1}, schema=schema)
         assert c.replayed and c.response == {"done": True}
-        with pytest.raises(pgrelay.ClaimAlreadyCompleted):
+        with pytest.raises(pgbaton.ClaimAlreadyCompleted):
             c.complete({})
 
 
 def test_claim_refuses_to_commit_on_its_own(autoconn, schema):
-    with pytest.raises(pgrelay.NotInTransaction):
-        pgrelay.claim(autoconn, "k1", {}, schema=schema)
+    with pytest.raises(pgbaton.NotInTransaction):
+        pgbaton.claim(autoconn, "k1", {}, schema=schema)
 
 
 def test_claim_works_in_an_implicit_transaction(conn, schema):
     # autocommit off: the first statement opens a transaction, the caller commits
-    c = pgrelay.claim(conn, "k1", {}, schema=schema)
+    c = pgbaton.claim(conn, "k1", {}, schema=schema)
     c.complete("ok")
     conn.rollback()
     assert scalar(conn, f"SELECT count(*) FROM {schema}.idempotency_keys") == 0
@@ -116,12 +127,12 @@ def test_claim_works_in_an_implicit_transaction(conn, schema):
 @pytest.mark.parametrize("key", ["", "x" * 256])
 def test_key_length_is_checked(conn, schema, key):
     with pytest.raises(ValueError):
-        pgrelay.claim(conn, key, {}, schema=schema)
+        pgbaton.claim(conn, key, {}, schema=schema)
 
 
 def test_prune_deletes_old_keys(conn, schema):
     for key in ("old", "new"):
-        pgrelay.idempotent(conn, key, {}, lambda c: 1, schema=schema)
+        pgbaton.idempotent(conn, key, {}, lambda c: 1, schema=schema)
     conn.execute(
         f"UPDATE {schema}.idempotency_keys SET created_at = now() - interval '2 days'"
         " WHERE key = 'old'"
@@ -136,8 +147,8 @@ async def test_async_replay(aconn, schema):
         await c.execute(f"INSERT INTO {schema}.work (note) VALUES ('a')")
         return {"ok": True}
 
-    assert await pgrelay.aidempotent(aconn, "k", {}, work, schema=schema) == ({"ok": True}, False)
-    assert await pgrelay.aidempotent(aconn, "k", {}, work, schema=schema) == ({"ok": True}, True)
+    assert await pgbaton.aidempotent(aconn, "k", {}, work, schema=schema) == ({"ok": True}, False)
+    assert await pgbaton.aidempotent(aconn, "k", {}, work, schema=schema) == ({"ok": True}, True)
     assert await idempotency.aprune(aconn, timedelta(0), schema=schema) == 1
 
 
@@ -152,7 +163,7 @@ async def test_concurrent_duplicates_execute_exactly_once(schema):
                 await asyncio.sleep(0.2)  # hold the claim while the others arrive
                 return {"done_by": i}
 
-            return await pgrelay.aidempotent(c, "same", {"amount": 5}, work, schema=schema)
+            return await pgbaton.aidempotent(c, "same", {"amount": 5}, work, schema=schema)
 
     results = await asyncio.gather(*(request(i) for i in range(25)))
     assert scalar(DSN, f"SELECT count(*) FROM {schema}.work") == 1
@@ -172,7 +183,7 @@ async def test_a_duplicate_takes_over_when_the_first_attempt_rolls_back(schema):
                 raise RuntimeError("boom")
 
             with pytest.raises(RuntimeError):
-                await pgrelay.aidempotent(c, "k", {}, work, schema=schema)
+                await pgbaton.aidempotent(c, "k", {}, work, schema=schema)
 
     async def second():
         await started.wait()
@@ -181,7 +192,7 @@ async def test_a_duplicate_takes_over_when_the_first_attempt_rolls_back(schema):
             async def work(c):
                 return "second"
 
-            return await pgrelay.aidempotent(c, "k", {}, work, schema=schema)
+            return await pgbaton.aidempotent(c, "k", {}, work, schema=schema)
 
     _, result = await asyncio.gather(first(), second())
     assert result == ("second", False)

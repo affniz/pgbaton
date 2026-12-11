@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 
 from .errors import NotInTransaction
 
-DEFAULT_SCHEMA = "pgrelay"
+DEFAULT_SCHEMA = "pgbaton"
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 Params = Sequence[Any] | Mapping[str, Any] | None
@@ -60,11 +60,6 @@ def canonical(value: Any) -> str:
 
 def jsonb(value: Any) -> Jsonb:
     return Jsonb(value, dumps=dumps)
-
-
-def normalize(value: Any) -> Any:
-    """What a value looks like after a round trip through jsonb."""
-    return json.loads(dumps(value))
 
 
 # ---------------------------------------------------------------------------------------

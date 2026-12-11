@@ -39,7 +39,6 @@ from ._common import (
     canonical,
     fetch,
     jsonb,
-    normalize,
     q,
     require_transaction,
     rowcount,
@@ -60,6 +59,7 @@ SELECT fingerprint, response, created_at, completed_at
 _COMPLETE = """
 UPDATE {s}.idempotency_keys SET response = %s, completed_at = now()
  WHERE scope = %s AND key = %s AND completed_at IS NULL
+RETURNING response
 """
 _PRUNE = """
 DELETE FROM {s}.idempotency_keys
@@ -95,15 +95,22 @@ class _ClaimBase:
     schema: str = DEFAULT_SCHEMA
     _completed: bool = field(default=False, repr=False)
 
-    def _completing(self, response: Any) -> tuple[Any, tuple]:
+    def _completing(self, response: Any) -> tuple:
         if self.replayed or self._completed:
             raise ClaimAlreadyCompleted(
                 f"idempotency key {self.key!r} already has a response"
                 + (" (this claim is a replay)" if self.replayed else "")
             )
         self._completed = True
-        self.response = normalize(response)
-        return self.response, (jsonb(self.response), self.scope, self.key)
+        return (jsonb(response), self.scope, self.key)
+
+    def _completed_with(self, rows: list[dict]) -> Any:
+        if not rows:
+            raise ClaimAlreadyCompleted(f"idempotency key {self.key!r} already has a response")
+        # What jsonb stored, not our copy: jsonb reorders object keys, and replays must be
+        # identical to this, key order included.
+        self.response = rows[0]["response"]
+        return self.response
 
 
 @dataclass
@@ -117,10 +124,8 @@ class Claim(_ClaimBase):
         first caller and every duplicate see the same thing.
         """
         assert self.conn is not None
-        stored, params = self._completing(response)
-        if rowcount(self.conn, q(_COMPLETE, self.schema), params) != 1:
-            raise ClaimAlreadyCompleted(f"idempotency key {self.key!r} already has a response")
-        return stored
+        params = self._completing(response)
+        return self._completed_with(fetch(self.conn, q(_COMPLETE, self.schema), params))
 
 
 @dataclass
@@ -134,10 +139,9 @@ class AsyncClaim(_ClaimBase):
         first caller and every duplicate see the same thing.
         """
         assert self.conn is not None
-        stored, params = self._completing(response)
-        if await arowcount(self.conn, q(_COMPLETE, self.schema), params) != 1:
-            raise ClaimAlreadyCompleted(f"idempotency key {self.key!r} already has a response")
-        return stored
+        params = self._completing(response)
+        rows = await afetch(self.conn, q(_COMPLETE, self.schema), params)
+        return self._completed_with(rows)
 
 
 def _replay(rows: list[dict], scope: str, key: str, fp: str) -> dict | None:
@@ -157,7 +161,7 @@ def claim(
     If `claim.replayed`, return `claim.response`. Otherwise do the work and call
     `claim.complete(response)` before the transaction commits.
     """
-    require_transaction(conn, "pgrelay.idempotency.claim()")
+    require_transaction(conn, "pgbaton.idempotency.claim()")
     _check_key(key)
     fp = fingerprint(request)
     while True:
@@ -192,7 +196,7 @@ async def aclaim(
     If `claim.replayed`, return `claim.response`. Otherwise do the work and
     `await claim.complete(response)` before the transaction commits.
     """
-    require_transaction(conn, "pgrelay.idempotency.aclaim()")
+    require_transaction(conn, "pgbaton.idempotency.aclaim()")
     _check_key(key)
     fp = fingerprint(request)
     while True:
