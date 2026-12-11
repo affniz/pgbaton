@@ -13,7 +13,7 @@ There's no broker, no Redis and no Celery beat:
   slept catches up once, runs never overlap, every run is recorded, and you get alerts and
   a health report.
 
-[docs/DESIGN.md](docs/DESIGN.md) explains how each piece works and why.
+[docs/DESIGN.md](https://github.com/affniz/pgbaton/blob/main/docs/DESIGN.md) explains how each piece works and why.
 
 Requires Python 3.11+ and Postgres 13+.
 
@@ -47,7 +47,7 @@ health count_orders: next run 10:24, problems=[]
 ```
 
 The same request sent twice did its work once. The message written with the order was
-delivered, and a scheduled job ran and reported healthy. [examples/quickstart.py](examples/quickstart.py)
+delivered, and a scheduled job ran and reported healthy. [examples/quickstart.py](https://github.com/affniz/pgbaton/blob/main/examples/quickstart.py)
 is about 60 lines.
 
 ## Install
@@ -73,9 +73,9 @@ take a `psycopg_pool.AsyncConnectionPool`.
 
 ## Examples
 
-- [examples/quickstart.py](examples/quickstart.py): all three parts in one script that
+- [examples/quickstart.py](https://github.com/affniz/pgbaton/blob/main/examples/quickstart.py): all three parts in one script that
   runs and exits.
-- [examples/fastapi_app.py](examples/fastapi_app.py): an orders service. `POST /orders`
+- [examples/fastapi_app.py](https://github.com/affniz/pgbaton/blob/main/examples/fastapi_app.py): an orders service. `POST /orders`
   takes an `Idempotency-Key` header and writes an `order.placed` message in the same
   transaction as the order. The dispatcher and scheduler start and stop with the app, and
   `/ops/jobs` and `/ops/outbox` show job health and the outbox backlog. Run it with
@@ -261,6 +261,18 @@ The tests need a Postgres at `$DATABASE_URL` (default
 `postgresql://postgres:postgres@localhost/pgbaton_test`). Each test installs into a
 throwaway schema.
 
+## Releasing
+
+1. Update `version` in `pyproject.toml` and the heading in `CHANGELOG.md`, then commit.
+2. Tag the commit and push the tag:
+
+   ```bash
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+The release workflow runs the tests, checks the tag matches the version, builds the
+package and publishes it to PyPI through trusted publishing. No API token is needed.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/affniz/pgbaton/blob/main/LICENSE).
