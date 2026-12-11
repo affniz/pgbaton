@@ -1,8 +1,8 @@
-class PgRelayError(Exception):
-    """Base class for pgrelay's own errors."""
+class PgBatonError(Exception):
+    """Base class for pgbaton's own errors."""
 
 
-class NotInTransaction(PgRelayError):
+class NotInTransaction(PgBatonError):
     """A write-side call was made on an autocommit connection outside a transaction block.
 
     emit() and claim() only mean anything when they commit or roll back together with the
@@ -10,7 +10,7 @@ class NotInTransaction(PgRelayError):
     """
 
 
-class IdempotencyKeyReused(PgRelayError):
+class IdempotencyKeyReused(PgBatonError):
     """The key was already used for a request with a different fingerprint.
 
     That's a client bug, so it's an error rather than a silent replay of the wrong thing.
@@ -24,7 +24,7 @@ class IdempotencyKeyReused(PgRelayError):
         self.key = key
 
 
-class ClaimAlreadyCompleted(PgRelayError):
+class ClaimAlreadyCompleted(PgBatonError):
     """complete() was called on a replayed claim, or twice on the same claim."""
 
 
@@ -32,5 +32,5 @@ class PermanentFailure(Exception):
     """Raise from an outbox handler to fail the message now, without further retries."""
 
 
-class SchemaNotInstalled(PgRelayError):
-    """pgrelay's tables are missing or older than this version of the library."""
+class SchemaNotInstalled(PgBatonError):
+    """pgbaton's tables are missing or older than this version of the library."""

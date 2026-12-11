@@ -1,4 +1,4 @@
-# pgrelay
+# pgbaton
 
 Transactional outbox, idempotency keys and scheduled jobs on Postgres, for psycopg 3.
 
@@ -17,33 +17,80 @@ There's no broker, no Redis and no Celery beat:
 
 Requires Python 3.11+ and Postgres 13+.
 
+## Quickstart
+
+You need Docker and Python 3.11+. Start a Postgres, then run the example that uses all three
+parts:
+
+```bash
+docker run -d --name pgbaton-postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
+```
+
+```bash
+git clone https://github.com/affniz/pgbaton && cd pgbaton
+```
+
+```bash
+pip install -e ".[binary]"
+```
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@localhost/postgres python examples/quickstart.py
+```
+
+```text
+first request:  {'item': 'coffee', 'order_id': 1}  replayed=False
+same key again: {'item': 'coffee', 'order_id': 1}  replayed=True
+delivered message 1: order.placed {'item': 'coffee', 'order_id': 1}
+job count_orders: succeeded {'orders': 1}
+health count_orders: next run 10:24, problems=[]
+```
+
+The same request sent twice did its work once. The message written with the order was
+delivered, and a scheduled job ran and reported healthy. [examples/quickstart.py](examples/quickstart.py)
+is about 60 lines.
+
 ## Install
 
+pgbaton isn't on PyPI yet. Install it from GitHub:
+
 ```bash
-pip install "pgrelay[binary]"
+pip install "pgbaton[binary] @ git+https://github.com/affniz/pgbaton"
 ```
 
 ```bash
-pgrelay install postgresql://localhost/myapp
+pgbaton install postgresql://localhost/myapp
 ```
 
-`pgrelay install` creates a `pgrelay` schema with five tables, and running it again is
-safe. You can also do this from code with `pgrelay.install(conn)` / `await
-pgrelay.ainstall(conn)`. If you use your own migration tool, `pgrelay sql` prints the DDL.
+`pgbaton install` creates a `pgbaton` schema with five tables, and running it again is
+safe. You can also do this from code with `pgbaton.install(conn)` / `await
+pgbaton.ainstall(conn)`. If you use your own migration tool, `pgbaton sql` prints the DDL.
 Pass `--schema` / `schema=` to use a different schema name.
 
 Write-side calls come in sync and async forms (`emit`/`aemit`, `claim`/`aclaim`, …) and run
 inside your own transaction. The two workers, `Dispatcher` and `Scheduler`, are asyncio and
 take a `psycopg_pool.AsyncConnectionPool`.
 
+## Examples
+
+- [examples/quickstart.py](examples/quickstart.py): all three parts in one script that
+  runs and exits.
+- [examples/fastapi_app.py](examples/fastapi_app.py): an orders service. `POST /orders`
+  takes an `Idempotency-Key` header and writes an `order.placed` message in the same
+  transaction as the order. The dispatcher and scheduler start and stop with the app, and
+  `/ops/jobs` and `/ops/outbox` show job health and the outbox backlog. Run it with
+  `uvicorn examples.fastapi_app:app`.
+
+Both examples are run by the test suite, so they stay working.
+
 ## Outbox
 
 ```python
-import pgrelay
+import pgbaton
 
 with conn.transaction():
     order_id = create_order(conn, ...)
-    pgrelay.emit(conn, "order.created", {"order_id": order_id}, destination="webhooks")
+    pgbaton.emit(conn, "order.created", {"order_id": order_id}, destination="webhooks")
 ```
 
 The message commits only if the order does, and rolls back with it. Calling `emit` on an
@@ -55,7 +102,7 @@ Send messages from a worker:
 
 ```python
 from psycopg_pool import AsyncConnectionPool
-from pgrelay import Dispatcher, Message, PermanentFailure
+from pgbaton import Dispatcher, Message, PermanentFailure
 
 pool = AsyncConnectionPool("postgresql://localhost/myapp")
 dispatcher = Dispatcher(pool)
@@ -85,7 +132,7 @@ await dispatcher.run()  # dispatcher.stop() to finish
 ## Idempotency keys
 
 ```python
-from pgrelay import IdempotencyKeyReused, idempotent
+from pgbaton import IdempotencyKeyReused, idempotent
 
 def transfer(conn, key: str, body: dict) -> tuple[dict, bool]:
     return idempotent(
@@ -99,9 +146,9 @@ response, replayed = transfer(conn, request.headers["Idempotency-Key"], body)
 # IdempotencyKeyReused (same key, different body) -> 422
 ```
 
-- Duplicates replay the stored response, which is identical to what the first caller got.
-  Both go through the same JSON round trip, so UUIDs, datetimes and Decimals come back as
-  strings in both cases.
+- Duplicates replay the stored response, which is identical to what the first caller got,
+  down to key order. Both come back from the database as jsonb, so UUIDs, datetimes and
+  Decimals are strings in both cases.
 - Concurrent duplicates wait on the key's primary key until the first request finishes.
   If it commits, the duplicates replay its response. If it rolls back, one of them does
   the work.
@@ -118,7 +165,7 @@ response, replayed = transfer(conn, request.headers["Idempotency-Key"], body)
 
 ```python
 from datetime import timedelta
-from pgrelay import Outcome, Scheduler, daily, every, jobs
+from pgbaton import Outcome, Scheduler, daily, every, jobs
 
 async def email_admins(run: jobs.JobRun) -> None:
     ...  # called on the first failed or warning run after a success
@@ -139,7 +186,7 @@ async def morning_report(conn):
         return Outcome.warning(f"{bounced} emails bounced", sent=sent)
     return {"sent": sent}
 
-scheduler.add("pgrelay_maintenance", jobs.maintenance(), every(hours=1))
+scheduler.add("pgbaton_maintenance", jobs.maintenance(), every(hours=1))
 await scheduler.run()  # scheduler.stop() to finish
 ```
 
@@ -172,10 +219,38 @@ async with AsyncConnectionPool(DSN) as pool:
     await asyncio.gather(dispatcher.run(), scheduler.run())
 ```
 
+## How it compares
+
+pgbaton is deliberately small. Other Postgres-backed Python libraries cover more ground,
+and they're the better choice in some cases:
+
+- **You want a general task queue**, where you enqueue functions with arguments and
+  workers wake instantly. [Procrastinate](https://github.com/procrastinate-org/procrastinate)
+  (sync and async, periodic tasks, Django integration) and
+  [PgQueuer](https://github.com/janbjorge/pgqueuer) (asyncio, `LISTEN/NOTIFY` wake-ups,
+  cron schedules, transactional enqueue) are both mature. pgbaton's dispatcher polls,
+  every second by default, and doesn't use `LISTEN/NOTIFY`.
+- **You use SQLAlchemy's `AsyncSession` with asyncpg.** The unrelated
+  [pgrelay](https://pypi.org/project/pgrelay/) enqueues into your session, and has lease
+  heartbeats, a dead-letter state and an admin API.
+
+pgbaton is for when you want these together, in one schema with no extra process:
+
+- **API idempotency keys** that replay the first response to duplicate requests, stored in
+  the same transaction as your writes.
+- **An outbox** whose messages commit with your change, delivered by per-destination
+  handlers with retries.
+- **Scheduled jobs** with recorded runs, skipped and warning outcomes, alerts on the first
+  failure, and a health report for a status page.
+- **Plain psycopg 3**, with sync and async versions of every call you make inside your
+  transactions.
+
+These comparisons reflect each project's own description as of December 2026.
+
 ## Development
 
 ```bash
-createdb pgrelay_test
+createdb pgbaton_test
 ```
 
 ```bash
@@ -183,7 +258,7 @@ uv sync && uv run pytest
 ```
 
 The tests need a Postgres at `$DATABASE_URL` (default
-`postgresql://postgres:postgres@localhost/pgrelay_test`). Each test installs into a
+`postgresql://postgres:postgres@localhost/pgbaton_test`). Each test installs into a
 throwaway schema.
 
 ## License

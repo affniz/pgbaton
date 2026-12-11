@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from pgrelay import Outcome, Scheduler, daily, every, jobs
+from pgbaton import Outcome, Scheduler, daily, every, jobs
 
 from .conftest import scalar
 
@@ -350,11 +350,11 @@ async def test_health(conn, pool, schema):
 
 
 async def test_maintenance_job(conn, pool, schema):
-    import pgrelay
+    import pgbaton
 
     with conn.transaction():
-        pgrelay.emit(conn, "t", {}, schema=schema)
-        pgrelay.claim(conn, "k", {}, schema=schema).complete(1)
+        pgbaton.emit(conn, "t", {}, schema=schema)
+        pgbaton.claim(conn, "k", {}, schema=schema).complete(1)
     conn.execute(
         f"UPDATE {schema}.outbox SET status = 'delivered', delivered_at = now(),"
         " created_at = now() - interval '8 days'"

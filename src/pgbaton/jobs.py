@@ -35,7 +35,7 @@ from psycopg import AsyncConnection, Connection
 
 from ._common import DEFAULT_SCHEMA, AsyncPool, afetch, arowcount, fetch, jsonb, q, rowcount
 
-log = logging.getLogger("pgrelay.jobs")
+log = logging.getLogger("pgbaton.jobs")
 
 Status = Literal["running", "succeeded", "warning", "failed", "skipped"]
 FINISHED: tuple[Status, ...] = ("succeeded", "warning", "failed")  # skipped says nothing
@@ -372,7 +372,7 @@ class Scheduler:
         """Claim due jobs and start them in the background. Returns their tasks."""
         tasks = []
         for job, token in await self.claim_due():
-            task = asyncio.create_task(self.run_job(job, token), name=f"pgrelay job {job.name}")
+            task = asyncio.create_task(self.run_job(job, token), name=f"pgbaton job {job.name}")
             self._running.add(task)
             task.add_done_callback(self._running.discard)
             tasks.append(task)
@@ -560,11 +560,11 @@ def maintenance(
     records. Idempotency keys are kept unless you say how long: that's a promise to your
     clients, so it's your call.
 
-        scheduler.add("pgrelay_maintenance", maintenance(), every(hours=1))
+        scheduler.add("pgbaton_maintenance", maintenance(), every(hours=1))
     """
     from . import idempotency, outbox
 
-    async def pgrelay_maintenance(conn: AsyncConnection) -> dict[str, int]:
+    async def pgbaton_maintenance(conn: AsyncConnection) -> dict[str, int]:
         result = {}  # each prune commits its own batches
         if outbox_after is not None:
             result["outbox"] = await outbox.aprune(conn, outbox_after, schema=schema)
@@ -576,4 +576,4 @@ def maintenance(
             result["job_runs"] = await aprune_runs(conn, job_runs_after, schema=schema)
         return result
 
-    return pgrelay_maintenance
+    return pgbaton_maintenance

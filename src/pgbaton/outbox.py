@@ -47,7 +47,7 @@ from ._common import (
 )
 from .errors import PermanentFailure
 
-log = logging.getLogger("pgrelay.outbox")
+log = logging.getLogger("pgbaton.outbox")
 
 
 # ---------------------------------------------------------------------------------------
@@ -123,7 +123,7 @@ def emit(
     schema: str = DEFAULT_SCHEMA,
 ) -> int:
     """Add a message to the outbox, in the caller's transaction. Returns its id."""
-    require_transaction(conn, "pgrelay.outbox.emit()")
+    require_transaction(conn, "pgbaton.outbox.emit()")
     params = _emit_params(topic, payload, destination, key, headers, delay)
     return fetch(conn, q(_EMIT, schema), params)[0]["id"]
 
@@ -140,7 +140,7 @@ async def aemit(
     schema: str = DEFAULT_SCHEMA,
 ) -> int:
     """Add a message to the outbox, in the caller's transaction. Returns its id."""
-    require_transaction(conn, "pgrelay.outbox.aemit()")
+    require_transaction(conn, "pgbaton.outbox.aemit()")
     params = _emit_params(topic, payload, destination, key, headers, delay)
     return (await afetch(conn, q(_EMIT, schema), params))[0]["id"]
 
@@ -149,7 +149,7 @@ def emit_many(
     conn: Connection, envelopes: Iterable[Envelope], *, schema: str = DEFAULT_SCHEMA
 ) -> list[int]:
     """Add several messages in one round trip. Returns their ids, in order."""
-    require_transaction(conn, "pgrelay.outbox.emit_many()")
+    require_transaction(conn, "pgbaton.outbox.emit_many()")
     envelopes = list(envelopes)
     if not envelopes:
         return []
@@ -161,7 +161,7 @@ async def aemit_many(
     conn: AsyncConnection, envelopes: Iterable[Envelope], *, schema: str = DEFAULT_SCHEMA
 ) -> list[int]:
     """Add several messages in one round trip. Returns their ids, in order."""
-    require_transaction(conn, "pgrelay.outbox.aemit_many()")
+    require_transaction(conn, "pgbaton.outbox.aemit_many()")
     envelopes = list(envelopes)
     if not envelopes:
         return []

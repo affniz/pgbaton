@@ -4,8 +4,8 @@ from datetime import timedelta
 
 import pytest
 
-import pgrelay
-from pgrelay import Dispatcher, Envelope, Message, PermanentFailure, RetryPolicy, outbox
+import pgbaton
+from pgbaton import Dispatcher, Envelope, Message, PermanentFailure, RetryPolicy, outbox
 
 from .conftest import scalar
 
@@ -28,22 +28,22 @@ def rows(conn, schema, columns="id, destination, topic, status, attempts, last_e
 def test_a_message_commits_and_rolls_back_with_the_change(conn, schema):
     with conn.transaction():
         conn.execute(f"INSERT INTO {schema}.work (note) VALUES ('kept')")
-        kept = pgrelay.emit(conn, "thing.created", {"n": 1}, schema=schema)
+        kept = pgbaton.emit(conn, "thing.created", {"n": 1}, schema=schema)
     with pytest.raises(RuntimeError), conn.transaction():
         conn.execute(f"INSERT INTO {schema}.work (note) VALUES ('lost')")
-        pgrelay.emit(conn, "thing.created", {"n": 2}, schema=schema)
+        pgbaton.emit(conn, "thing.created", {"n": 2}, schema=schema)
         raise RuntimeError("rolled back")
     assert [r[0] for r in rows(conn, schema)] == [kept]
 
 
 def test_emit_refuses_to_commit_on_its_own(autoconn, schema):
-    with pytest.raises(pgrelay.NotInTransaction):
-        pgrelay.emit(autoconn, "t", {}, schema=schema)
+    with pytest.raises(pgbaton.NotInTransaction):
+        pgbaton.emit(autoconn, "t", {}, schema=schema)
 
 
 def test_emit_many_keeps_order_and_fields(conn, schema):
     with conn.transaction():
-        ids = pgrelay.emit_many(
+        ids = pgbaton.emit_many(
             conn,
             [
                 Envelope("a", {"x": 1}),
@@ -52,7 +52,7 @@ def test_emit_many_keeps_order_and_fields(conn, schema):
             ],
             schema=schema,
         )
-        assert pgrelay.emit_many(conn, [], schema=schema) == []
+        assert pgbaton.emit_many(conn, [], schema=schema) == []
     assert ids == sorted(ids)
     got = rows(
         conn,
@@ -72,7 +72,7 @@ def test_emit_many_keeps_order_and_fields(conn, schema):
 # ---------------------------------------------------------------------------------------
 def emit_committed(conn, schema, *envelopes):
     with conn.transaction():
-        return pgrelay.emit_many(conn, envelopes, schema=schema)
+        return pgbaton.emit_many(conn, envelopes, schema=schema)
 
 
 async def test_dispatcher_delivers_through_the_destination_handler(conn, pool, schema):

@@ -1,7 +1,7 @@
 """Transactional outbox, idempotency keys and scheduled jobs on Postgres, for psycopg 3.
 
-    import pgrelay
-    from pgrelay import idempotency, jobs, outbox
+    import pgbaton
+    from pgbaton import idempotency, jobs, outbox
 
 Write-side calls come in sync and async forms (emit / aemit, claim / aclaim, ...). They take
 your connection and run inside your transaction. The workers (outbox.Dispatcher and
@@ -14,7 +14,7 @@ from .errors import (
     IdempotencyKeyReused,
     NotInTransaction,
     PermanentFailure,
-    PgRelayError,
+    PgBatonError,
     SchemaNotInstalled,
 )
 from .idempotency import aclaim, aidempotent, claim, idempotent
@@ -33,7 +33,7 @@ __all__ = [
     "NotInTransaction",
     "Outcome",
     "PermanentFailure",
-    "PgRelayError",
+    "PgBatonError",
     "RetryPolicy",
     "Scheduler",
     "SchemaNotInstalled",
