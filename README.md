@@ -1,5 +1,10 @@
 # pgbaton
 
+[![CI](https://github.com/affniz/pgbaton/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/affniz/pgbaton/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/pgbaton)](https://pypi.org/project/pgbaton/)
+[![Python versions](https://img.shields.io/pypi/pyversions/pgbaton)](https://pypi.org/project/pgbaton/)
+[![License](https://img.shields.io/github/license/affniz/pgbaton)](https://github.com/affniz/pgbaton/blob/main/LICENSE)
+
 Transactional outbox, idempotency keys and scheduled jobs on Postgres, for psycopg 3.
 
 Three things most services end up building, done once, on the database you already have.
