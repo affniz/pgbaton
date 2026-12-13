@@ -67,6 +67,30 @@ def test_schema_sql_can_be_applied_by_another_tool():
             c.execute(f"DROP SCHEMA {name} CASCADE")
 
 
+def test_upgrade_from_version_1_adds_the_key_index():
+    name = f"t_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(DSN, autocommit=True) as c:
+        try:
+            c.execute(_version_1_sql(name))
+            assert scalar(c, f"SELECT version FROM {name}.schema_version") == 1
+            assert pgbaton.install(c, name) == VERSION
+            assert scalar(c, f"SELECT to_regclass('{name}.outbox_key_idx') IS NOT NULL")
+        finally:
+            c.execute(f"DROP SCHEMA {name} CASCADE")
+
+
+def _version_1_sql(name):
+    from pgbaton._common import q
+    from pgbaton.schema import _PREAMBLE, _SET_VERSION, MIGRATIONS
+
+    return (
+        "\n".join(
+            [q(_PREAMBLE, name), q(MIGRATIONS[0], name), q(_SET_VERSION, name).replace("%s", "1")]
+        )
+        + ";"
+    )
+
+
 @pytest.mark.parametrize("bad", ["Public", "a-b", "x; DROP TABLE y", "", "1abc"])
 def test_schema_names_are_validated(bad):
     with pytest.raises(ValueError):

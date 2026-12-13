@@ -21,12 +21,23 @@ from .errors import (
 )
 from .idempotency import aclaim, aidempotent, claim, idempotent
 from .jobs import Outcome, Scheduler, daily, every
-from .outbox import Dispatcher, Envelope, Message, RetryPolicy, aemit, aemit_many, emit, emit_many
+from .outbox import (
+    Attempt,
+    Dispatcher,
+    Envelope,
+    Message,
+    RetryPolicy,
+    aemit,
+    aemit_many,
+    emit,
+    emit_many,
+)
 from .schema import acheck, ainstall, check, install, schema_sql
 
 __version__ = _version("pgbaton")  # from pyproject.toml, so there's one place to bump it
 
 __all__ = [
+    "Attempt",
     "ClaimAlreadyCompleted",
     "Dispatcher",
     "Envelope",

@@ -41,9 +41,24 @@ transaction, so it commits if and only if the change does.
    consumer can't hold locks or starve the pool. The handler's timeout must be shorter
    than the lease, which the constructor enforces. Otherwise a slow send could still be
    running when another dispatcher retries it.
-3. **Record** every outcome in the batch with one `UPDATE … FROM unnest(...)`, guarded by
+3. **Record** each outcome as soon as its send finishes, guarded by
    `attempts = <claimed attempt>`. If the lease lapsed and a newer attempt has started,
-   the stale outcome is discarded instead of overwriting it.
+   the stale outcome is discarded instead of overwriting it. Recording per message, not
+   per batch, means a delivered message never reads `pending` while another send in its
+   batch is still running.
+
+**Concurrency.** `run()` keeps up to `concurrency` sends in flight and claims more as
+slots free up, at most `batch_size` per query. A slow send holds up only its own slot.
+Waiting for a whole batch before claiming the next, as 0.1 did, let a few sends hanging
+until their timeout stall everything behind them.
+
+**Attempt history.** The table keeps only the latest attempt count and error. For a full
+history, pass `on_attempt`: it's called after each outcome is written, on the same
+connection and in the same transaction, so a row it writes commits with the outcome. If
+it raises, its writes roll back to a savepoint and the outcome still commits. An attempt
+cut short by a crash is never reported, since nothing survives to report it. pgbaton
+doesn't keep its own attempts table: most applications don't need one, and it would add
+a write to every send.
 
 **Retries** wait 5 s, 30 s, 2 min, 10 min, 30 min, 2 h and 6 h, each with ±20% jitter, so a
 consumer that comes back up isn't hit by every retry at once. That's 8 attempts over about
@@ -64,8 +79,9 @@ commit order. Consumers should treat a message as "this changed", and either use
 payload's state or re-fetch the resource.
 
 **Pruning** deletes delivered rows in id order from the oldest end, so it needs no extra
-index on the hot path. The only index is a partial one on pending rows, which the
-dispatcher uses.
+index on the hot path. Besides the partial index on pending rows, which the
+dispatcher uses, there's a partial index on `(key, id)` where `key` is set, so you can
+look up a resource's messages by key.
 
 **Not done:** `LISTEN/NOTIFY` wake-ups. They would cut latency below the poll interval,
 but they add a statement to every transaction that emits. An extra statement per

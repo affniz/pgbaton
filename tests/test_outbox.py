@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 
 import pgbaton
-from pgbaton import Dispatcher, Envelope, Message, PermanentFailure, RetryPolicy, outbox
+from pgbaton import Attempt, Dispatcher, Envelope, Message, PermanentFailure, RetryPolicy, outbox
 
 from .conftest import scalar
 
@@ -233,9 +233,156 @@ async def test_run_until_stopped(conn, pool, schema):
     await asyncio.wait_for(task, 5)
 
 
+async def test_an_outcome_is_recorded_as_soon_as_its_send_finishes(conn, pool, schema):
+    """A slow send in the same batch doesn't leave a finished message reading pending."""
+    [fast, slow] = emit_committed(conn, schema, Envelope("t", "fast"), Envelope("t", "slow"))
+    release = asyncio.Event()
+    d = Dispatcher(pool, schema=schema)
+
+    @d.handler()
+    async def handle(message):
+        if message.payload == "slow":
+            await release.wait()
+
+    task = asyncio.create_task(d.dispatch_once())
+    try:
+        for _ in range(100):
+            if rows(conn, schema, "id, status") == [(fast, "delivered"), (slow, "pending")]:
+                break
+            await asyncio.sleep(0.02)
+        else:
+            pytest.fail(f"fast message not recorded: {rows(conn, schema, 'id, status')}")
+    finally:
+        release.set()
+    assert await task == 2
+    assert rows(conn, schema, "status") == [("delivered",), ("delivered",)]
+
+
+async def test_run_keeps_sending_while_one_send_hangs(conn, pool, schema):
+    """One slow send holds up only its own slot, and in-flight sends never exceed
+    `concurrency`."""
+    emit_committed(conn, schema, Envelope("t", "slow"))
+    d = Dispatcher(pool, schema=schema, batch_size=3, concurrency=4, interval=0.05, timeout=5)
+    release = asyncio.Event()
+    fast_done = asyncio.Event()
+    in_flight = peak = delivered = 0
+
+    @d.handler()
+    async def handle(message):
+        nonlocal in_flight, peak, delivered
+        in_flight += 1
+        peak = max(peak, in_flight)
+        try:
+            if message.payload == "slow":
+                await release.wait()
+            else:
+                await asyncio.sleep(0.005)
+                delivered += 1
+                if delivered == 30:
+                    fast_done.set()
+        finally:
+            in_flight -= 1
+
+    task = asyncio.create_task(d.run())
+    await asyncio.sleep(0.1)  # the slow send is in flight
+    emit_committed(conn, schema, *(Envelope("t", i) for i in range(30)))
+    try:
+        await asyncio.wait_for(fast_done.wait(), 5)
+    finally:
+        release.set()
+        d.stop()
+        await asyncio.wait_for(task, 5)
+    assert peak <= 4
+    assert scalar(conn, f"SELECT count(*) FROM {schema}.outbox WHERE status = 'delivered'") == 31
+
+
+async def test_on_attempt_sees_every_attempt_in_the_recording_transaction(conn, pool, schema):
+    conn.execute(f"CREATE TABLE {schema}.attempts (message_id bigint, attempt int, status text)")
+    [mid] = emit_committed(conn, schema, Envelope("t", {}))
+    seen: list[Attempt] = []
+
+    async def on_attempt(c, attempt: Attempt) -> None:
+        seen.append(attempt)
+        await c.execute(
+            f"INSERT INTO {schema}.attempts VALUES (%s, %s, %s)",
+            (attempt.message.id, attempt.message.attempt, attempt.status),
+        )
+
+    d = Dispatcher(pool, schema=schema, retry=NO_WAIT, on_attempt=on_attempt)
+    calls = 0
+
+    @d.handler()
+    async def handle(message):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ConnectionError("down")
+
+    await d.dispatch_once()
+    await d.dispatch_once()
+    assert [(a.message.attempt, a.status, a.error, a.recorded) for a in seen] == [
+        (1, "pending", "ConnectionError: down", True),
+        (2, "delivered", None, True),
+    ]
+    assert seen[0].retry_in == 0 and seen[1].retry_in is None
+    assert all(a.duration >= 0 and a.started_at.tzinfo for a in seen)
+    got = conn.execute(f"SELECT * FROM {schema}.attempts ORDER BY attempt").fetchall()
+    assert got == [(mid, 1, "pending"), (mid, 2, "delivered")]
+
+
+async def test_a_failing_on_attempt_does_not_lose_the_outcome(conn, pool, schema):
+    conn.execute(f"CREATE TABLE {schema}.attempts (n int)")
+    emit_committed(conn, schema, Envelope("t", {}))
+
+    async def on_attempt(c, attempt):
+        await c.execute(f"INSERT INTO {schema}.attempts VALUES (1)")
+        raise RuntimeError("history table full")
+
+    d = Dispatcher(pool, schema=schema, on_attempt=on_attempt)
+    d.add_handler("default", lambda m: asyncio.sleep(0))
+    await d.dispatch_once()
+    assert rows(conn, schema, "status") == [("delivered",)]
+    assert scalar(conn, f"SELECT count(*) FROM {schema}.attempts") == 0  # rolled back
+
+
+async def test_on_attempt_is_told_when_an_outcome_was_stale(conn, pool, schema):
+    emit_committed(conn, schema, Envelope("t", {}))
+    seen = []
+    d = Dispatcher(pool, schema=schema, on_attempt=lambda c, a: asyncio.sleep(0, seen.append(a)))
+
+    @d.handler()
+    async def handle(message):
+        async with pool.connection() as c:
+            await c.execute(f"UPDATE {schema}.outbox SET attempts = attempts + 1")
+
+    await d.dispatch_once()
+    assert [(a.status, a.recorded) for a in seen] == [("delivered", False)]
+
+
+async def test_a_stop_before_run_is_kept(conn, pool, schema):
+    emit_committed(conn, schema, Envelope("t", {}))
+    d = Dispatcher(pool, schema=schema, interval=0.05)
+    got = asyncio.Queue()
+    d.add_handler("default", got.put)
+    d.stop()
+    await asyncio.wait_for(d.run(), 1)
+    assert got.empty()
+    # and it can run again afterwards
+    task = asyncio.create_task(d.run())
+    await asyncio.wait_for(got.get(), 5)
+    d.stop()
+    await asyncio.wait_for(task, 5)
+
+
 def test_timeout_must_be_shorter_than_the_lease(pool):
     with pytest.raises(ValueError):
         Dispatcher(pool, lease=10, timeout=10)
+
+
+@pytest.mark.parametrize("bad", [{"batch_size": 0}, {"concurrency": 0}])
+def test_batch_size_and_concurrency_must_be_positive(pool, bad):
+    with pytest.raises(ValueError):
+        Dispatcher(pool, **bad)
 
 
 def test_retry_policy_jitter():

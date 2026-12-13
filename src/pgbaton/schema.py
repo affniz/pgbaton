@@ -83,6 +83,11 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX job_runs_job_id_idx ON {s}.job_runs (job, id);
     CREATE INDEX job_runs_started_at_idx ON {s}.job_runs (started_at);
     """,
+    # 2: look up a resource's messages by key. IF NOT EXISTS, so on a large outbox you can
+    # build it CONCURRENTLY yourself first and this finds nothing to do.
+    """
+    CREATE INDEX IF NOT EXISTS outbox_key_idx ON {s}.outbox (key, id) WHERE key IS NOT NULL;
+    """,
 )
 VERSION = len(MIGRATIONS)
 
