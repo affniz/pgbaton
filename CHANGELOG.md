@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-13)
 
 - **The dispatcher no longer waits for a whole batch.** `Dispatcher.run()` keeps up to
   `concurrency` sends in flight (default 50) and claims more as slots free up, so one
