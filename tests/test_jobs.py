@@ -271,6 +271,14 @@ async def test_run_and_stop(conn, pool, schema):
     assert [r[1] for r in runs(conn, schema)] == ["succeeded"]
 
 
+async def test_a_stop_before_run_is_kept(conn, pool, schema):
+    s = Scheduler(pool, schema=schema, interval=0.05)
+    s.add("never", lambda c: asyncio.sleep(0), every(hours=1))
+    s.stop()
+    await asyncio.wait_for(s.run(), 1)
+    assert runs(conn, schema) == []
+
+
 def test_names_must_be_unique(pool):
     s = Scheduler(pool)
     s.add("a", lambda c: asyncio.sleep(0), every(hours=1))

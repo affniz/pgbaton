@@ -381,7 +381,6 @@ class Scheduler:
     async def run(self) -> None:
         """Run jobs as they come due until stop() is called, then wait for running jobs
         to finish."""
-        self._stop.clear()
         registered = False
         try:
             while not self._stop.is_set():
@@ -397,9 +396,11 @@ class Scheduler:
         finally:
             if self._running:
                 await asyncio.gather(*self._running, return_exceptions=True)
+            self._stop.clear()
 
     def stop(self) -> None:
-        """Ask run() to return. Jobs already running are finished first."""
+        """Ask run() to return. Jobs already running are finished first. If run() hasn't
+        started yet, it returns as soon as it does."""
         self._stop.set()
 
 
