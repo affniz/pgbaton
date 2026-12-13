@@ -124,8 +124,26 @@ async def send(message: Message) -> None:
 await dispatcher.run()  # dispatcher.stop() to finish
 ```
 
-- Run a dispatcher in as many processes as you like. `SKIP LOCKED` gives each one a
-  separate batch.
+- Run a dispatcher in as many processes as you like. `SKIP LOCKED` gives each one
+  different messages.
+- Each dispatcher keeps up to `concurrency` sends in flight (50 by default) and claims
+  more as they finish, so a slow send holds up only itself. Each outcome is written as
+  soon as its send finishes.
+- For a history of attempts, pass `on_attempt=`. It gets the connection and an `Attempt`
+  (message, status, error, retry delay, start time, duration) after each outcome is
+  written, in the same transaction, so you can insert into a table of your own:
+
+  ```python
+  from pgbaton import Attempt
+
+  async def log_attempt(conn, attempt: Attempt) -> None:
+      await conn.execute("INSERT INTO delivery_log VALUES (%s, %s, %s, %s)",
+                         (attempt.message.id, attempt.message.attempt,
+                          attempt.status, attempt.error))
+
+  dispatcher = Dispatcher(pool, on_attempt=log_attempt)
+  ```
+- `outbox.key` is indexed (where set), so you can find a resource's messages by key.
 - Delivery is **at least once**. Consumers should dedupe on `message.id`.
 - The default retry schedule is 5 s, 30 s, 2 min, 10 min, 30 min, 2 h and 6 h, each ±20%:
   8 attempts over about 9 hours. After that the message is `failed`, and
